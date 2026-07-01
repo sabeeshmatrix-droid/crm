@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline CRM</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f4; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 400px; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); box-sizing: border-box; }
+        h2 { text-align: center; color: #333; margin-top: 0; }
+        input, button { width: 100%; padding: 12px; margin: 10px 0; border-radius: 6px; border: 1px solid #ccc; box-sizing: border-box; font-size: 16px; }
+        button { background: #28a745; color: white; border: none; font-weight: bold; cursor: pointer; }
+        .status { text-align: center; font-weight: bold; padding: 8px; border-radius: 5px; background: #eee; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>CRM Data Entry</h2>
+    <div id="network-status" class="status">Checking...</div>
+    
+    <form id="crmForm">
+        <input type="text" id="name" placeholder="Customer Name" required>
+        <input type="text" id="phone" placeholder="Phone Number" required>
+        <input type="email" id="email" placeholder="Email ID" required>
+        <button type="submit">Save Data</button>
+    </form>
+</div>
+
+<script>
+    const scriptURL = 'https://script.google.com/macros/s/AKfycbzqVUAtYdN8BBNRw_UVpY4wB1cPHgr2TfWGcB-wh81U_z9G2L0yIfbI4GkQsRWSMkmj/exec';
+    const networkStatus = document.getElementById('network-status');
+    const crmForm = document.getElementById('crmForm');
+
+    // Service Worker രജിസ്റ്റർ ചെയ്യൽ (ഫോണിൽ ഇൻസ്റ്റാൾ ചെയ്യാൻ ഇത് നിർബന്ധമാണ്)
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js')
+        .then(() => console.log('Service Worker Registered'));
+    }
+
+    function updateOnlineStatus() {
+        if (navigator.onLine) {
+            networkStatus.textContent = "Online (Ready to Sync)";
+            networkStatus.style.color = "green";
+            networkStatus.style.backgroundColor = "#e8f5e9";
+            syncOfflineData();
+        } else {
+            networkStatus.textContent = "Offline Mode Active";
+            networkStatus.style.color = "red";
+            networkStatus.style.backgroundColor = "#ffebee";
+        }
+    }
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    crmForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const customer = {
+            name: document.getElementById('name').value,
+            phone: document.getElementById('phone').value,
+            email: document.getElementById('email').value
+        };
+
+        if (navigator.onLine) {
+            sendToGoogleSheet(customer);
+        } else {
+            saveToLocal(customer);
+        }
+        crmForm.reset();
+    });
+
+    function sendToGoogleSheet(data) {
+        fetch(scriptURL, { method: 'POST', body: JSON.stringify(data) })
+        .then(res => alert('Data saved directly to Google Sheet!'))
+        .catch(err => saveToLocal(data));
+    }
+
+    function saveToLocal(data) {
+        let offlineList = JSON.parse(localStorage.getItem('offline_crm_data')) || [];
+        offlineList.push(data);
+        localStorage.setItem('offline_crm_data', JSON.stringify(offlineList));
+        alert('Saved offline on your phone!');
+    }
+
+    function syncOfflineData() {
+        let offlineList = JSON.parse(localStorage.getItem('offline_crm_data')) || [];
+        if (offlineList.length === 0) return;
+
+        networkStatus.textContent = `Syncing ${offlineList.length} records...`;
+        
+        let promises = offlineList.map(data => {
+            return fetch(scriptURL, { method: 'POST', body: JSON.stringify(data) });
+        });
+
+        Promise.all(promises)
+        .then(() => {
+            alert('All offline records successfully synced to Google Sheet!');
+            localStorage.removeItem('offline_crm_data');
+            updateOnlineStatus();
+        })
+        .catch(err => console.log("Sync failed, retrying later."));
+    }
+</script>
+</body>
+</html>
